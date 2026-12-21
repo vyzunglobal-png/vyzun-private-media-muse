@@ -370,7 +370,7 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
       </> : <>
         <div className="vz-mini-capsule flex h-8 items-center gap-2 rounded-full pl-3 pr-1 text-[11px]">
           <span className="min-w-0 flex-1 truncate font-semibold text-cyan" title="Compatibility needs both participants’ shared Aura Cards.">✨ Aura Match · —</span>
-          <button type="button" onClick={() => setPaid({ title: "Instant Identity Unmask", price: "$4.99", description: "Identity is revealed only with both participants’ consent and verified payment. No verified mutual match is available." })} className="bg-gradient-brand h-6 shrink-0 rounded-full px-2.5 font-bold text-primary-foreground active:scale-95">$4.99 Unmask</button>
+          <button type="button" onClick={() => setPaid({ title: "Instant Identity Unmask", price: "$4.99", description: "Identity is revealed only with both participants’ consent and a verified mutual match.", blocked: "No verified mutual match is available" })} className="bg-gradient-brand h-6 shrink-0 rounded-full px-2.5 font-bold text-primary-foreground active:scale-95">$4.99 Unmask</button>
         </div>
         {messages.isLoading && <div role="status" aria-label="Loading messages" className="space-y-2">{[60, 40, 70].map((w, i) => <span key={i} className={cn("vz-shimmer h-9 rounded-2xl", i % 2 && "ml-auto")} style={{ width: `${w}%` }} />)}</div>}
         {messages.isError && <p role="alert" className="text-sm text-destructive">Messages could not be loaded.</p>}
@@ -388,7 +388,7 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
         })}<div ref={bottom} /></div>
         <div className="vz-composer-dock">
         {replyTo && <div className="vz-mini-capsule mb-1 flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs"><Reply className="h-3.5 w-3.5 shrink-0 text-magenta" /><span className="min-w-0 flex-1 truncate">Replying to: {chatMessageText(replyTo)}</span><button aria-label="Cancel reply" onClick={() => setReplyTo(null)}><X className="h-4 w-4" /></button></div>}
-        <ChatComposer onSend={sendChat} onBattle={() => setBattle(true)} onLoot={() => setPaid({ title: "Secret Loot Box", price: "$1.99", description: "Self-destructing secrets require encrypted delivery, recipient consent and 24-hour expiry. Reward odds must be disclosed before any verified purchase. Delivery is not activated." })} />
+        <ChatComposer onSend={sendChat} onBattle={() => setBattle(true)} onLoot={() => setPaid({ title: "Surprise Vibe Pack", price: "$1.99", description: "A surprise set of animated vibe stickers to send in chat. What a pack can contain is shown before you pay." })} />
         </div>
       </>}
     </>}

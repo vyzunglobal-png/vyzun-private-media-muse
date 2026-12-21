@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Film, Lock, Unlock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
-import { hintKey, REWARD_SECONDS, useHints, type HintData, type HintKind } from "@/lib/hints";
+import { hintKey, REWARD_SECONDS, useHints, type HintData, type HintKind, type RewardKind } from "@/lib/hints";
+import { useEntitlements } from "@/lib/entitlements";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
 import { Logo } from "./Logo";
 import type { PaidAction } from "./PaidActionSheet";
@@ -14,8 +15,10 @@ const TIERS = [
   { tier: 3, price: "$9.99", title: "Tier 3 Hint", unlocks: "Campus zone & profile photo" },
 ] as const;
 
-function Revealed({ tier, data }: { tier: number; data: HintData }) {
+function Revealed({ tier, data, preview }: { tier: number; data: HintData; preview: boolean }) {
   const none = <span className="text-muted-foreground">Sender hasn't added this yet</span>;
+  if (preview && tier === 2) return <span className="block">👥 {data.mutual_count ?? 0} mutual friend{data.mutual_count === 1 ? "" : "s"} · names and Instagram teaser stay locked</span>;
+  if (preview) return <span className="block">📍 {data.zone ?? none} · profile photo stays locked</span>;
   if (tier === 1) return <span className="block">🎓 {data.major ?? none} · ✨ {data.zodiac ?? none}</span>;
   if (tier === 2) return <span className="block">👥 {data.mutual_count ?? 0} mutual friend{data.mutual_count === 1 ? "" : "s"}{data.mutual_names?.length ? ` · ${data.mutual_names.map(n => `@${n}`).join(", ")}` : ""} · 📸 {data.instagram ?? none}</span>;
   return <span className="flex items-center gap-2">{data.avatar_url ? <img src={data.avatar_url} alt="Sender's profile photo" className="h-10 w-10 shrink-0 rounded-[30%] object-cover" /> : null}<span>📍 {data.zone ?? none}</span></span>;
@@ -31,7 +34,7 @@ function useSponsor() {
 }
 
 /** 15-second reward video. The server checks the time itself before unlocking. */
-function RewardPlayer({ kind, id, tier, onDone, onClose }: { kind: HintKind; id: string; tier: number; onDone: () => void; onClose: () => void }) {
+export function RewardPlayer({ kind, id, tier, onDone, onClose }: { kind: RewardKind; id: string; tier: number; onDone: () => void; onClose: () => void }) {
   const [view, setView] = useState<string | null>(null);
   const [left, setLeft] = useState(REWARD_SECONDS);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +68,7 @@ function RewardPlayer({ kind, id, tier, onDone, onClose }: { kind: HintKind; id:
         {sponsor?.image_url ? <img src={sponsor.image_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-70" /> : <div aria-hidden className="absolute inset-0 bg-gradient-vyzun opacity-40" />}
         <div className="relative space-y-3">
           {sponsor ? <p className="font-display text-xl font-bold">{sponsor.brand_name}</p> : <Logo className="mx-auto h-20 w-20 rounded-[24%]" />}
-          <p className="text-sm">{sponsor?.body ?? "VYZUN — Watch. Create. Vibe. Earn. Share your secret link and see who's vibing with you."}</p>
+          <p className="text-sm">{sponsor?.body ?? "VYZUN — Watch. Create. Vibe. Share your secret link and see who's vibing with you."}</p>
           <span className="inline-block rounded-full bg-background/70 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Sponsored</span>
         </div>
         <div className="absolute inset-x-0 bottom-0 h-1 bg-background/40"><div className="h-full bg-gradient-vyzun transition-[width] duration-1000 ease-linear" style={{ width: `${((REWARD_SECONDS - left) / REWARD_SECONDS) * 100}%` }} /></div>
@@ -80,18 +83,34 @@ function RewardPlayer({ kind, id, tier, onDone, onClose }: { kind: HintKind; id:
 
 export function SuspenseReveals({ kind, targetId, onPay }: { kind: HintKind; targetId: string; onPay: (action: PaidAction) => void }) {
   const { session } = useVyzunSession();
+  const { perks } = useEntitlements();
   const hints = useHints(kind, targetId, !!session);
   const cache = useQueryClient();
   const [watching, setWatching] = useState<number | null>(null);
   const [tierPick, setTierPick] = useState<number | null>(null);
+  const [skipping, setSkipping] = useState(false);
+  const [skipError, setSkipError] = useState<string | null>(null);
   if (session && hints.data && !hints.data.available) return null;
   const unlocked = new Set(hints.data?.tiers ?? []);
+  const previews = new Set(hints.data?.previews ?? []);
+  const refresh = () => { setWatching(null); setTierPick(null); void cache.invalidateQueries({ queryKey: hintKey(kind, targetId) }); };
+  // Platinum perk: Tier 1 opens without the teaser video. The server checks the plan before unlocking.
+  async function skipTeaser() {
+    setSkipping(true); setSkipError(null);
+    const { error } = await supabase.rpc("claim_plan_hint", { _kind: kind, _target: targetId });
+    setSkipping(false);
+    if (error) { setSkipError("This hint couldn't be unlocked. Try again."); return; }
+    refresh();
+  }
+  const pay = (t: (typeof TIERS)[number]) => onPay({ title: `Unlock ${t.title}`, price: t.price, description: `${t.unlocks}. One-time unlock for this message only.` });
   return <div className="mt-4 border-t border-glass-border pt-3">
     <p className="text-[11px] font-semibold text-muted-foreground">Who sent it?</p>
     <div className="mt-2 grid gap-2">{TIERS.map(t => unlocked.has(t.tier) ? (
       <div key={t.tier} className="flex items-start gap-2 rounded-xl bg-background/40 px-3 py-2 text-xs">
         <Unlock className="mt-0.5 h-4 w-4 shrink-0 text-emerald" />
-        <span className="min-w-0 flex-1"><span className="block font-semibold">{t.title}</span><Revealed tier={t.tier} data={hints.data?.data ?? {}} /></span>
+        <span className="min-w-0 flex-1"><span className="block font-semibold">{t.title}{previews.has(t.tier) && " · Preview"}</span><Revealed tier={t.tier} data={hints.data?.data ?? {}} preview={previews.has(t.tier)} />
+          {previews.has(t.tier) && <Button size="sm" className="mt-2 bg-gradient-vyzun" onClick={() => pay(t)}>Unlock the full hint · {t.price}</Button>}
+        </span>
       </div>
     ) : (
       <div key={t.tier} className="rounded-xl bg-background/40">
@@ -101,12 +120,15 @@ export function SuspenseReveals({ kind, targetId, onPay }: { kind: HintKind; tar
           <span className="shrink-0 font-bold text-gradient">{t.price}</span>
         </Button>
         {tierPick === t.tier && <div className="grid gap-1.5 px-3 pb-3">
-          <Button size="sm" className="bg-gradient-vyzun" onClick={() => onPay({ title: `Unlock ${t.title}`, price: t.price, description: `${t.unlocks}. Card payments are coming soon — watch a short video to unlock free today.` })}>Pay {t.price}</Button>
-          <Button size="sm" variant="outline" disabled={!session} onClick={() => setWatching(t.tier)}><Film />🎬 Watch short video to unlock free</Button>
+          <Button size="sm" className="bg-gradient-vyzun" onClick={() => pay(t)}>Pay {t.price}</Button>
+          {t.tier === 1 && perks.skipTeaser && <Button size="sm" variant="outline" className="border-gold/60" disabled={skipping} onClick={() => void skipTeaser()}><Unlock className="text-gold" />{skipping ? "Unlocking…" : "Skip the video · Platinum"}</Button>}
+          <Button size="sm" variant="outline" disabled={!session} onClick={() => setWatching(t.tier)}><Film />Watch short video to unlock</Button>
+          {t.tier > 1 && <p className="text-[11px] text-muted-foreground">The video unlocks a preview only. The full Tier {t.tier} hint needs the {t.price} unlock.</p>}
+          {skipError && t.tier === 1 && <p role="alert" className="text-[11px] text-destructive">{skipError}</p>}
           {!session && <p className="text-[11px] text-muted-foreground">Sign in to unlock hints.</p>}
         </div>}
       </div>
     ))}</div>
-    {watching && <RewardPlayer kind={kind} id={targetId} tier={watching} onClose={() => setWatching(null)} onDone={() => { setWatching(null); setTierPick(null); void cache.invalidateQueries({ queryKey: hintKey(kind, targetId) }); }} />}
+    {watching && <RewardPlayer kind={kind} id={targetId} tier={watching} onClose={() => setWatching(null)} onDone={refresh} />}
   </div>;
 }

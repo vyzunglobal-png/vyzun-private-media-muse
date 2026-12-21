@@ -412,6 +412,39 @@ export type Database = {
           },
         ]
       }
+      campus_pin_stats: {
+        Row: {
+          pin_id: string
+          taps: number
+          updated_at: string
+          user_id: string
+          views: number
+        }
+        ComputedFields: never
+        Insert: {
+          pin_id: string
+          taps?: number
+          updated_at?: string
+          user_id: string
+          views?: number
+        }
+        Update: {
+          pin_id?: string
+          taps?: number
+          updated_at?: string
+          user_id?: string
+          views?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campus_pin_stats_pin_id_fkey"
+            columns: ["pin_id"]
+            isOneToOne: true
+            referencedRelation: "campus_pins"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       campus_pins: {
         Row: {
           created_at: string
@@ -457,6 +490,39 @@ export type Database = {
           y?: number
         }
         Relationships: []
+      }
+      campus_spotlights: {
+        Row: {
+          created_at: string
+          ends_at: string
+          pin_id: string
+          tier: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          ends_at: string
+          pin_id: string
+          tier?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          ends_at?: string
+          pin_id?: string
+          tier?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campus_spotlights_pin_id_fkey"
+            columns: ["pin_id"]
+            isOneToOne: true
+            referencedRelation: "campus_pins"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       challenge_submissions: {
         Row: {
@@ -790,6 +856,25 @@ export type Database = {
           source?: Database["public"]["Enums"]["earning_source"]
           state?: Database["public"]["Enums"]["earning_state"]
           tax_amount?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      creator_frames: {
+        Row: {
+          frame: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          frame: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          frame?: string
           updated_at?: string
           user_id?: string
         }
@@ -1931,6 +2016,28 @@ export type Database = {
         }
         Relationships: []
       }
+      spotlight_credit_uses: {
+        Row: {
+          month: string
+          pin_id: string | null
+          used_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          month: string
+          pin_id?: string | null
+          used_at?: string
+          user_id: string
+        }
+        Update: {
+          month?: string
+          pin_id?: string | null
+          used_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       subscriptions: {
         Row: {
           cancel_at_period_end: boolean
@@ -2307,9 +2414,14 @@ export type Database = {
       }
     }
     Functions: {
+      active_plan: { Args: { _user: string }; Returns: string }
       block_secret_sender: { Args: { _message_id: string }; Returns: undefined }
       bump_aura_streak: { Args: { _day: string }; Returns: number }
       can_read_secret_reply: { Args: { _message_id: string }; Returns: boolean }
+      claim_plan_hint: {
+        Args: { _kind: string; _target: string }
+        Returns: undefined
+      }
       claim_rewarded_ad: { Args: { _view: string }; Returns: undefined }
       contains_blocked_words: { Args: { _text: string }; Returns: boolean }
       creator_usd_summary: { Args: Record<PropertyKey, never>; Returns: Json }
@@ -2335,7 +2447,19 @@ export type Database = {
       }
       is_staff: { Args: { _user_id: string }; Returns: boolean }
       mark_chat_read: { Args: { _chat_id: string }; Returns: undefined }
+      my_entitlements: { Args: Record<PropertyKey, never>; Returns: Json }
       my_feed_post_ids: { Args: { _post_ids: string[] }; Returns: string[] }
+      my_pin_analytics: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          emoji: string
+          expires_at: string
+          note: string
+          pin_id: string
+          taps: number
+          views: number
+        }[]
+      }
       profile_posts: {
         Args: { _user_id: string }
         Returns: {
@@ -2346,6 +2470,14 @@ export type Database = {
           media_bucket: string
           media_path: string
           video_url: string
+        }[]
+      }
+      public_perks: {
+        Args: { _ids: string[] }
+        Returns: {
+          frame: string
+          plan: string
+          user_id: string
         }[]
       }
       reel_comment_counts: {
@@ -2371,6 +2503,7 @@ export type Database = {
         }[]
       }
       reveal_hints: { Args: { _kind: string; _target: string }; Returns: Json }
+      reveal_pin_hint: { Args: { _pin: string }; Returns: string }
       save_campus_pin: {
         Args: {
           _emoji: string
@@ -2379,6 +2512,7 @@ export type Database = {
           _lat: number
           _lng: number
           _note: string
+          _pin_id?: string
         }
         Returns: string
       }
@@ -2392,11 +2526,17 @@ export type Database = {
         }
         Returns: string
       }
+      set_creator_frame: { Args: { _frame: string }; Returns: undefined }
       start_direct_chat: { Args: { _username: string }; Returns: string }
       start_rewarded_ad: {
         Args: { _kind: string; _target: string; _tier: number }
         Returns: string
       }
+      track_pin_events: {
+        Args: { _tap?: string; _views?: string[] }
+        Returns: undefined
+      }
+      use_spotlight_credit: { Args: { _pin: string }; Returns: string }
       vibe_list: {
         Args: { _kind: string; _user_id: string }
         Returns: {

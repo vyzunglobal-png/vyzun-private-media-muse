@@ -53,6 +53,7 @@ import { deleteMyAccount, savePreferences } from "@/lib/vyzun-account.functions"
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import { SUPPORT_EMAIL, inviteLink, supportMailto } from "@/lib/vyzun-links";
+import { openSupport } from "@/lib/support";
 
 type Props = {
   open: boolean;
@@ -805,7 +806,7 @@ export function SettingsSheet({ open, onClose, onOpenPrime, onOpenCreator }: Pro
               icon={<HelpCircle className="h-4 w-4 text-cyan" />}
               label={t("settings.help")}
               hint={SUPPORT_EMAIL}
-              onClick={() => { window.location.href = supportMailto("VYZUN Help"); }}
+              onClick={() => openSupport("VYZUN Help")}
             />
             <Row
               icon={<FileText className="h-4 w-4 text-violet" />}
@@ -870,7 +871,7 @@ export function SettingsSheet({ open, onClose, onOpenPrime, onOpenCreator }: Pro
               Guest data stays on this device and syncs after you sign in.
             </p>
             <p className="text-center text-[11px] text-muted-foreground">
-              Help, safety & privacy: <a href={supportMailto("VYZUN Support")} className="font-semibold text-cyan underline-offset-2 hover:underline">{SUPPORT_EMAIL}</a>
+              Help, billing, safety & privacy: <a href={supportMailto("VYZUN Support")} className="font-semibold text-cyan underline-offset-2 hover:underline">{SUPPORT_EMAIL}</a>
             </p>
           </div>
         </div>

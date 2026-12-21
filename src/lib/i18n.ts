@@ -56,7 +56,7 @@ const en = {
   "settings.account": "Account & Profile",
   "settings.accountHint": "Name, handle, bio, verification, security",
   "settings.prime": "VYZUN Prime & Monetization",
-  "settings.primeHint": "Plan, creator tools, payouts",
+  "settings.primeHint": "Plan and perks",
   "settings.privacy": "Privacy & Safety",
   "settings.privacyHint": "Secrets, chats, calls, blocked accounts",
   "settings.experience": "Experience & Personalization",

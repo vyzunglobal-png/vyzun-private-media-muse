@@ -23,6 +23,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { LiveNotifications } from "@/components/vyzun/NotificationsSheet";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
 import { attachLocalCachePersistence } from "@/lib/local-cache";
+import { AppFooter } from "@/components/vyzun/AppFooter";
+import { SupportHost } from "@/components/vyzun/SupportHost";
 
 function NotFoundComponent() {
   return (
@@ -156,12 +158,15 @@ function RootComponent() {
           {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
           <Outlet />
         </VyzunShell>
+        <SupportHost />
       </VyzunProvider>
     </QueryClientProvider>
   );
 }
 
-const PUBLIC_LEGAL_PATHS = ["/privacy", "/terms"];
+const PUBLIC_LEGAL_PATHS = ["/privacy", "/terms", "/pricing", "/refund"];
+/** Full-height screens (video feed, open chats) keep their whole viewport; every other screen ends with the shared footer. */
+const FOOTERLESS_PATHS = ["/reels", "/messages", "/secrets/chat", "/audio"];
 
 function VyzunShell({ children }: { children: ReactNode }) {
   const { state } = useVyzun();
@@ -182,11 +187,12 @@ function VyzunShell({ children }: { children: ReactNode }) {
   }
 
   if (isLegal) return <>{children}</>;
-  if (!state.onboarded) return <Onboarding />;
+  if (!state.onboarded) return <><Onboarding /><AppFooter /></>;
 
   return (
     <div className="vyzun-app min-h-dvh">
       {children}
+      {!FOOTERLESS_PATHS.some((path) => pathname.startsWith(path)) && <AppFooter className="-mt-24 pb-28" />}
       <BottomNav />
       <LiveNotifications uid={session?.user.id} />
       <Toaster position="top-center" />

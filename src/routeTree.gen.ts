@@ -13,9 +13,11 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AudioRouteImport } from './routes/audio'
 import { Route as MessagesRouteImport } from './routes/messages'
 import { Route as NotificationsRouteImport } from './routes/notifications'
+import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ReelsRouteImport } from './routes/reels'
+import { Route as RefundRouteImport } from './routes/refund'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AskUsernameRouteImport } from './routes/ask.$username'
@@ -44,6 +46,11 @@ const NotificationsRoute = NotificationsRouteImport.update({
   path: '/notifications',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PricingRoute = PricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
@@ -57,6 +64,11 @@ const ProfileRoute = ProfileRouteImport.update({
 const ReelsRoute = ReelsRouteImport.update({
   id: '/reels',
   path: '/reels',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RefundRoute = RefundRouteImport.update({
+  id: '/refund',
+  path: '/refund',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SearchRoute = SearchRouteImport.update({
@@ -100,9 +112,11 @@ export interface FileRoutesByFullPath {
   '/audio': typeof AudioRoute
   '/messages': typeof MessagesRoute
   '/notifications': typeof NotificationsRoute
+  '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/reels': typeof ReelsRoute
+  '/refund': typeof RefundRoute
   '/search': typeof SearchRoute
   '/terms': typeof TermsRoute
   '/ask/$username': typeof AskUsernameRoute
@@ -116,9 +130,11 @@ export interface FileRoutesByTo {
   '/audio': typeof AudioRoute
   '/messages': typeof MessagesRoute
   '/notifications': typeof NotificationsRoute
+  '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/reels': typeof ReelsRoute
+  '/refund': typeof RefundRoute
   '/search': typeof SearchRoute
   '/terms': typeof TermsRoute
   '/ask/$username': typeof AskUsernameRoute
@@ -133,9 +149,11 @@ export interface FileRoutesById {
   '/audio': typeof AudioRoute
   '/messages': typeof MessagesRoute
   '/notifications': typeof NotificationsRoute
+  '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/profile': typeof ProfileRoute
   '/reels': typeof ReelsRoute
+  '/refund': typeof RefundRoute
   '/search': typeof SearchRoute
   '/terms': typeof TermsRoute
   '/ask/$username': typeof AskUsernameRoute
@@ -151,9 +169,11 @@ export interface FileRouteTypes {
     | '/audio'
     | '/messages'
     | '/notifications'
+    | '/pricing'
     | '/privacy'
     | '/profile'
     | '/reels'
+    | '/refund'
     | '/search'
     | '/terms'
     | '/ask/$username'
@@ -167,9 +187,11 @@ export interface FileRouteTypes {
     | '/audio'
     | '/messages'
     | '/notifications'
+    | '/pricing'
     | '/privacy'
     | '/profile'
     | '/reels'
+    | '/refund'
     | '/search'
     | '/terms'
     | '/ask/$username'
@@ -183,9 +205,11 @@ export interface FileRouteTypes {
     | '/audio'
     | '/messages'
     | '/notifications'
+    | '/pricing'
     | '/privacy'
     | '/profile'
     | '/reels'
+    | '/refund'
     | '/search'
     | '/terms'
     | '/ask/$username'
@@ -200,9 +224,11 @@ export interface RootRouteChildren {
   AudioRoute: typeof AudioRoute
   MessagesRoute: typeof MessagesRoute
   NotificationsRoute: typeof NotificationsRoute
+  PricingRoute: typeof PricingRoute
   PrivacyRoute: typeof PrivacyRoute
   ProfileRoute: typeof ProfileRoute
   ReelsRoute: typeof ReelsRoute
+  RefundRoute: typeof RefundRoute
   SearchRoute: typeof SearchRoute
   TermsRoute: typeof TermsRoute
   AskUsernameRoute: typeof AskUsernameRoute
@@ -242,6 +268,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pricing': {
+      id: '/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof PricingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/privacy': {
       id: '/privacy'
       path: '/privacy'
@@ -261,6 +294,13 @@ declare module '@tanstack/react-router' {
       path: '/reels'
       fullPath: '/reels'
       preLoaderRoute: typeof ReelsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/refund': {
+      id: '/refund'
+      path: '/refund'
+      fullPath: '/refund'
+      preLoaderRoute: typeof RefundRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/search': {
@@ -320,9 +360,11 @@ const rootRouteChildren: RootRouteChildren = {
   AudioRoute: AudioRoute,
   MessagesRoute: MessagesRoute,
   NotificationsRoute: NotificationsRoute,
+  PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,
   ProfileRoute: ProfileRoute,
   ReelsRoute: ReelsRoute,
+  RefundRoute: RefundRoute,
   SearchRoute: SearchRoute,
   TermsRoute: TermsRoute,
   AskUsernameRoute: AskUsernameRoute,

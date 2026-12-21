@@ -3,6 +3,7 @@ import { HeartHandshake, Lock } from "lucide-react";
 import { lovable } from "@/integrations/lovable";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
 import { PaidActionSheet, type PaidAction } from "@/components/vyzun/PaidActionSheet";
+import { MATCH_REVEAL, NO_MATCH_REASON, productPrice } from "@/lib/pricing";
 
 /**
  * Double-blind crush. Picks are never revealed to the other person; the paid
@@ -57,8 +58,10 @@ export function CrushMatcher() {
         onClick={() =>
           setPaid({
             title: "Reveal Identity & Instant Chat",
-            price: "$4.99",
+            price: productPrice(MATCH_REVEAL),
             description: "See who it is and open a private chat — only if you both picked each other.",
+            // Pay unlocks only once the server confirms both people picked each other.
+            blocked: NO_MATCH_REASON,
           })
         }
         className="mt-3 w-full rounded-xl bg-gradient-vyzun py-3 text-sm font-semibold text-primary-foreground shadow-[var(--glow-neon)] tap active:tap-active"
