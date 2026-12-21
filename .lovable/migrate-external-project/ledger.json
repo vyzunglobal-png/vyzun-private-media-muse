@@ -2,19 +2,103 @@
   "source": "code-archive",
   "artifact": "archive-to-app-main_1.zip",
   "capabilities": [
-    {"capability": "code", "source": "TanStack Start app (Vyzun): 15 routes, components, hooks, tests", "outcome": "migrate", "status": "pending", "next_action": "Copy source, install dependencies, build"},
-    {"capability": "schema", "source": "14 SQL migrations (drizzle/migrations 0000-0013), 54 tables", "outcome": "migrate", "status": "pending", "next_action": "Apply the 14 source migrations in order"},
-    {"capability": "records", "source": "Postgres tables on the previous Lovable Cloud backend; no record export in archive", "outcome": "migrate", "status": "pending", "next_action": "Request per-table CSV/JSON exports from the previous project"},
-    {"capability": "auth_identities", "source": "Email/password, Google, phone OTP; no user export", "outcome": "migrate", "status": "pending", "next_action": "Request user export (emails + original IDs)"},
-    {"capability": "authorization", "source": "RLS policies, user_roles, requireSupabaseAuth middleware", "outcome": "migrate", "status": "pending", "next_action": "Apply policies with schema; exercise signed-in access"},
-    {"capability": "uploaded_file_bytes", "source": "Private storage buckets avatars, reel-media, reels, posts; no file bytes in archive", "outcome": "migrate", "status": "pending", "next_action": "Create buckets; request existing media files"},
-    {"capability": "external_providers", "source": "Lovable AI Gateway; OpenStreetMap/Esri tiles, Nominatim/Photon search (keyless)", "outcome": "preserve", "status": "pending", "next_action": "Enable AI Gateway; exercise one AI call"},
-    {"capability": "public_endpoints", "source": "src/routes/api/public/vyzun-ai.ts", "outcome": "preserve", "status": "pending", "next_action": "Copy route; call it"},
-    {"capability": "callbacks", "source": "Google OAuth via @lovable.dev/cloud-auth-js", "outcome": "migrate", "status": "pending", "next_action": "Enable Google provider"},
-    {"capability": "webhooks", "source": "None detected", "outcome": "none", "status": "pending", "next_action": "Confirm from call sites"},
-    {"capability": "schedules", "source": "None detected", "outcome": "none", "status": "pending", "next_action": "Confirm from call sites"},
-    {"capability": "secrets", "source": "LOVABLE_API_KEY (platform), SUPABASE_* (Cloud)", "outcome": "preserve", "status": "pending", "next_action": "Confirm secrets exist"},
-    {"capability": "cutover", "source": "New Lovable Cloud backend", "outcome": "migrate", "status": "pending", "next_action": "Publish after data import or skip"},
-    {"capability": "verification", "source": "Build, tests, routes, sign-in, data flow", "outcome": "migrate", "status": "pending", "next_action": "Run checks"}
+    {
+      "capability": "code",
+      "source": "TanStack Start app (Vyzun): 15 routes, components, hooks, tests",
+      "outcome": "migrate",
+      "status": "verified",
+      "next_action": "None. Build OK, 121 tests pass, 13 screens load without errors."
+    },
+    {
+      "capability": "schema",
+      "source": "14 SQL migrations (drizzle/migrations 0000-0013), 54 tables",
+      "outcome": "migrate",
+      "status": "verified",
+      "next_action": "None. All 14 source migrations applied unchanged; generated types match the source. Performance advisor notes (unindexed foreign keys, per-row auth.uid() in policies) carried over from source."
+    },
+    {
+      "capability": "records",
+      "source": "Postgres tables on the previous Lovable Cloud backend; no record export in archive",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Request per-table CSV/JSON exports from the previous project"
+    },
+    {
+      "capability": "auth_identities",
+      "source": "Email/password, Google, phone OTP; no user export",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Request user export (emails + original IDs). Email/password and Google enabled; phone codes need an SMS provider in sign-in settings. Imported-user first login not built until an export shows users exist."
+    },
+    {
+      "capability": "authorization",
+      "source": "RLS policies, user_roles, requireSupabaseAuth middleware",
+      "outcome": "migrate",
+      "status": "partial",
+      "next_action": "Policies applied; signed-in create/read/delete checked with a test user; signed-out reads of private tables return nothing. Cross-user privacy between two accounts and imported-user access not exercised."
+    },
+    {
+      "capability": "uploaded_file_bytes",
+      "source": "Private storage buckets avatars, reel-media, reels, posts; no file bytes in archive",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Private buckets avatars, reel-media, reels, posts created with source policies; request existing media files; upload flow not exercised."
+    },
+    {
+      "capability": "external_providers",
+      "source": "Lovable AI Gateway; OpenStreetMap/Esri tiles, Nominatim/Photon search (keyless)",
+      "outcome": "preserve",
+      "status": "partial",
+      "next_action": "AI Gateway enabled; VYZUN AI replied for a signed-in user. Aura scan, companion chat, message moderation and map tiles/search not exercised."
+    },
+    {
+      "capability": "public_endpoints",
+      "source": "src/routes/api/public/vyzun-ai.ts",
+      "outcome": "preserve",
+      "status": "verified",
+      "next_action": "None. /api/public/vyzun-ai rejects signed-out callers (401) and answers signed-in ones (200)."
+    },
+    {
+      "capability": "callbacks",
+      "source": "Google OAuth via @lovable.dev/cloud-auth-js",
+      "outcome": "migrate",
+      "status": "partial",
+      "next_action": "Google provider enabled; a real Google sign-in not exercised."
+    },
+    {
+      "capability": "webhooks",
+      "source": "None detected",
+      "outcome": "none",
+      "status": "verified",
+      "next_action": "None"
+    },
+    {
+      "capability": "schedules",
+      "source": "None detected",
+      "outcome": "none",
+      "status": "verified",
+      "next_action": "None"
+    },
+    {
+      "capability": "secrets",
+      "source": "LOVABLE_API_KEY (platform), SUPABASE_* (Cloud)",
+      "outcome": "preserve",
+      "status": "verified",
+      "next_action": "None. LOVABLE_API_KEY and Cloud keys are platform-provided."
+    },
+    {
+      "capability": "cutover",
+      "source": "New Lovable Cloud backend",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Publish after data import or skip"
+    },
+    {
+      "capability": "verification",
+      "source": "Build, tests, routes, sign-in, data flow",
+      "outcome": "migrate",
+      "status": "partial",
+      "next_action": "Build OK, 121 tests, 13 routes, test-user sign-in, feed post create/read/delete, AI call. Email sign-up, Google, phone, uploads, chat and Reels publishing not exercised."
+    }
   ]
 }
