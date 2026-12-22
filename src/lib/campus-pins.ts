@@ -16,7 +16,6 @@ export type Bounds = [[number, number], [number, number]];
 /** `kind` is the readable label ("Village", "School"); `lat`/`lng` is the place's own point; `area` is true when `bounds` is its real outline rather than its usual size around that point. */
 export type PlaceResult = { id: string; name: string; detail: string; kind: string; type: PlaceType; lat: number; lng: number; bounds: Bounds; area: boolean };
 export type PlaceSearch = { places: PlaceResult[]; note?: string };
-export type MapLayer = "street" | "satellite" | "hybrid";
 /** A café or local spot pin. Only "active" spots inside their paid period are shown to everyone; a "preview" is visible to its owner alone. */
 export type SponsoredSpot = { id: string; owner_id: string; name: string; offer: string; place_label: string; lat: number; lng: number; status: string; active_until: string | null };
 
@@ -24,15 +23,25 @@ export const PIN_EMOJIS = ["📍", "✨", "🔥", "💜", "👀", "🎧", "📚"
 export const campusPinsKey = ["campus-pins"] as const;
 /** Opening view: the whole world. No campus or region is built in. */
 export const WORLD_VIEW = { lat: 20, lng: 0, zoom: 2 } as const;
+/** The map opens on the UCLA campus, the demo campus; searching moves it anywhere in the world. */
+export const HOME_VIEW = { lat: 34.0700, lng: -118.4442, zoom: 16 } as const;
 /** Paid hint unlock tiers, in US cents. */
 export const HINT_TIERS = [10, 25, 50, 99] as const;
 export const NEAR_ME_KM = 25;
-export const SEARCH_DEBOUNCE_MS = 350;
+export const SEARCH_DEBOUNCE_MS = 300;
+/** A cached place search is served as-is for 10 minutes, then served while a fresh copy loads, and dropped after a day. */
+export const SEARCH_FRESH_MS = 10 * 60_000;
+export const SEARCH_KEEP_MS = 24 * 60 * 60_000;
 export const sponsoredSpotsKey = ["sponsored-spots"] as const;
 const PIN_FIELDS = "id,user_id,emoji,note,lat,lng,expires_at,hint_price_cents,glow";
 
 export function formatHintPrice(cents: number) {
   return `$${(cents / 100).toFixed(2)}`;
+}
+/** Nothing under $0.99 is charged to a card: smaller hint tiers are free teasers unlocked by a short video. */
+export const isTeaserHint = (cents: number) => cents < 99;
+export function hintTierLabel(cents: number) {
+  return isTeaserHint(cents) ? `${formatHintPrice(cents)} · Free teaser` : `${formatHintPrice(cents)} · Paid`;
 }
 
 export function liveCampusPins(pins: CampusPin[], now = Date.now()): CampusPin[] {
@@ -69,7 +78,9 @@ export function parseMapSearch(raw: string): { kind: "user"; username: string } 
   return text.length >= 2 ? { kind: "place", query: text.slice(0, 120) } : null;
 }
 
-const placeCache = new Map<string, PlaceSearch>();
+const placeCache = new Map<string, { at: number; value: PlaceSearch }>();
+/** One request per search text at a time: later callers for the same text share it, and it is cancelled once nobody is waiting. */
+const placeFlights = new Map<string, { promise: Promise<PlaceSearch>; stop: AbortController; waiting: number }>();
 /** Campus short names that OpenStreetMap doesn't know, expanded before searching. */
 const PLACE_ALIASES: Record<string, string> = { mjpru: "Mahatma Jyotiba Phule Rohilkhand University" };
 /** Words that mean "a kind of place" (English and romanized Hindi) and the kind OpenStreetMap files them under. */
@@ -270,11 +281,7 @@ function tidy(places: Found[]): PlaceResult[] {
   return out.slice(0, 10);
 }
 
-/** Worldwide place search on OpenStreetMap data. Callers debounce and pass an abort signal. */
-export async function searchPlaces(query: string, signal?: AbortSignal): Promise<PlaceSearch> {
-  const key = query.trim().toLowerCase();
-  const hit = placeCache.get(key);
-  if (hit) return hit;
+async function findPlaces(key: string, query: string, signal: AbortSignal): Promise<PlaceSearch> {
   const text = PLACE_ALIASES[key] ?? query.trim();
   const roman = romanizeHindi(text);
   const spellings = roman && roman !== text.toLowerCase() ? [text, roman] : [text];
@@ -291,14 +298,51 @@ export async function searchPlaces(query: string, signal?: AbortSignal): Promise
       const nearby = await nominatim(kind, signal, anchor).catch((error: unknown) => { if (signal?.aborted) throw error; return [] as Found[]; });
       places = [...nearby, anchor, ...places.filter(place => matchesWholeName(rest, place))];
       reached = true;
-      if (!nearby.length) note = `No ${kind} is mapped by name around ${anchor.name} yet. Open ${anchor.name} and switch to Satellite to spot the building.`;
+      if (!nearby.length) note = `No ${kind} is mapped by name around ${anchor.name} yet. Open ${anchor.name} and zoom in to find it on the street map.`;
     }
   }
   if (!reached) throw new Error("place_search_failed");
   const result: PlaceSearch = { places: tidy(places), ...(note ? { note } : {}) };
   if (placeCache.size > 50) placeCache.clear();
-  placeCache.set(key, result);
+  placeCache.set(key, { at: Date.now(), value: result });
   return result;
+}
+
+function sharedSearch(key: string, query: string, signal?: AbortSignal): Promise<PlaceSearch> {
+  let flight = placeFlights.get(key);
+  if (!flight) {
+    const stop = new AbortController();
+    const started = { promise: findPlaces(key, query, stop.signal).finally(() => { if (placeFlights.get(key) === started) placeFlights.delete(key); }), stop, waiting: 0 };
+    placeFlights.set(key, started);
+    flight = started;
+  }
+  const mine = flight;
+  if (!signal) return mine.promise;
+  mine.waiting += 1;
+  return new Promise<PlaceSearch>((resolve, reject) => {
+    const leave = () => {
+      mine.waiting -= 1;
+      if (mine.waiting <= 0 && placeFlights.get(key) === mine) { placeFlights.delete(key); mine.stop.abort(); }
+      reject(new DOMException("Search cancelled", "AbortError"));
+    };
+    if (signal.aborted) { leave(); return; }
+    signal.addEventListener("abort", leave, { once: true });
+    mine.promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", leave));
+  });
+}
+
+/** Worldwide place search on OpenStreetMap data. Callers debounce and pass an abort signal; answers are cached and identical requests in flight are shared. */
+export async function searchPlaces(query: string, signal?: AbortSignal): Promise<PlaceSearch> {
+  const key = query.trim().toLowerCase();
+  const hit = placeCache.get(key);
+  const age = hit ? Date.now() - hit.at : Infinity;
+  if (hit && age < SEARCH_FRESH_MS) return hit.value;
+  if (hit && age < SEARCH_KEEP_MS) {
+    // Stale-while-revalidate: answer from the cache now and refresh it quietly.
+    void sharedSearch(key, query).catch(() => undefined);
+    return hit.value;
+  }
+  return sharedSearch(key, query, signal);
 }
 
 type PinRow = { id: string; user_id: string; emoji: string; note: string; lat: number | null; lng: number | null; expires_at: string; hint_price_cents: number | null; glow: boolean };
@@ -311,7 +355,7 @@ function toPin(row: PinRow, person?: { username: string | null; avatar_url: stri
 export async function findPinByUsername(username: string): Promise<CampusPin | null> {
   const { data: person } = await supabase.from("profiles").select("id,username,avatar_url").ilike("username", username.replace(/[%_]/g, "")).maybeSingle();
   if (!person) return null;
-  const { data } = await supabase.from("campus_pins").select(PIN_FIELDS).eq("user_id", person.id).gt("expires_at", new Date().toISOString()).maybeSingle();
+  const { data } = await supabase.from("campus_pins").select(PIN_FIELDS).eq("user_id", person.id).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1).maybeSingle();
   return data ? toPin(data, person) : null;
 }
 
@@ -335,7 +379,7 @@ export function useCampusPins() {
   const pins = useQuery({
     queryKey: campusPinsKey,
     staleTime: 30_000,
-    refetchInterval: 5 * 60_000, // drops pins that pass their 24h window
+    refetchInterval: 5 * 60_000, // drops pins that pass their live window
     queryFn: async (): Promise<CampusPin[]> => {
       const { data, error } = await supabase.from("campus_pins").select(PIN_FIELDS).gt("expires_at", new Date().toISOString()).not("lat", "is", null).order("created_at", { ascending: false }).limit(200);
       if (error) throw error;
@@ -386,6 +430,30 @@ export function useSponsoredSpots(myId?: string) {
       const { data, error } = await supabase.from("sponsored_spots").select("id,owner_id,name,offer,place_label,lat,lng,status,active_until").order("created_at", { ascending: false }).limit(200);
       if (error) throw error;
       return (data ?? []).map(row => ({ ...row, lat: Number(row.lat), lng: Number(row.lng) }));
+    },
+  });
+}
+
+/** Pins with an active Campus Spotlight right now. */
+export function useSpotlights() {
+  return useQuery({
+    queryKey: ["campus-spotlights"], staleTime: 60_000, refetchInterval: 5 * 60_000,
+    queryFn: async (): Promise<Set<string>> => {
+      const { data, error } = await supabase.from("campus_spotlights").select("pin_id").gt("ends_at", new Date().toISOString()).limit(200);
+      if (error) throw error;
+      return new Set((data ?? []).map(row => row.pin_id));
+    },
+  });
+}
+
+/** The hints I left on my own pins, keyed by pin id. Only the owner can read these. */
+export function useMyPinHints(myId?: string) {
+  return useQuery({
+    queryKey: ["my-pin-hint", myId], enabled: !!myId, staleTime: 60_000,
+    queryFn: async (): Promise<Record<string, string>> => {
+      const { data, error } = await supabase.from("campus_pin_hints").select("pin_id,hint").eq("user_id", myId ?? "");
+      if (error) throw error;
+      return Object.fromEntries((data ?? []).map(row => [row.pin_id, row.hint]));
     },
   });
 }

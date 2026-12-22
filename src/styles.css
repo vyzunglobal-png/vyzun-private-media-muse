@@ -957,3 +957,10 @@ body:has(.vz-modal-backdrop) nav[aria-label="Primary"] { display: none; }
 @media (prefers-reduced-motion: reduce) { .vz-pin-glow { animation: none; } }
 .vz-map .vz-spot { pointer-events: none; }
 .vz-map .vz-spot > div > * { pointer-events: auto; cursor: pointer; }
+
+/* Platinum Creator frames: the same ring on the profile photo and on map pins. */
+.vz-frame-aurora { border-color: transparent; background-image: linear-gradient(var(--background), var(--background)), linear-gradient(135deg, var(--vz-cyan), var(--vz-violet), var(--vz-magenta)); background-origin: border-box; background-clip: padding-box, border-box; }
+.vz-frame-gold { border-color: var(--vz-gold); box-shadow: 0 0 0 2px color-mix(in oklab, var(--vz-gold) 45%, transparent); }
+.vz-frame-neon { border-color: var(--vz-magenta); box-shadow: 0 0 0 2px var(--vz-cyan); }
+/* Posts far from the screen skip layout and paint until they scroll near. */
+.vibe-feed-item { content-visibility: auto; contain-intrinsic-size: auto 240px; }
