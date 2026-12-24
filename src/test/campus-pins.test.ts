@@ -59,8 +59,8 @@ describe("vibe map pins", () => {
     expect(romanizeHindi("मुरादाबाद")).toBe("muradabad");
     expect(romanizeHindi("Mundha Pande")).toBeNull();
   });
-  it("waits 350ms after typing before searching", () => {
-    expect(SEARCH_DEBOUNCE_MS).toBe(350);
+  it("waits 300ms after typing before searching", () => {
+    expect(SEARCH_DEBOUNCE_MS).toBe(300);
   });
   it("shows a café pin to everyone only once it is active and inside its paid period", () => {
     const now = Date.parse("2026-12-17T00:00:00Z");

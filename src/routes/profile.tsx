@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, lazy, Suspense } from "react";
 import { AvatarCropper } from "@/components/vyzun/AvatarCropper";
 import { useAvatarUpload } from "@/hooks/use-avatar-upload";
 import { toast } from "sonner";
@@ -20,8 +20,8 @@ import { Button } from "@/components/ui/button";
 import { ReelStudio } from "@/components/vyzun/ReelStudio";
 import { PaidActionSheet, type PaidAction } from "@/components/vyzun/PaidActionSheet";
 import { useT, useVyzun } from "@/lib/vyzun-store";
-import { CreatorDashboardSheet } from "@/components/vyzun/CreatorDashboardSheet";
-import { PrimeSheet } from "@/components/vyzun/PrimeSheet";
+import { useEntitlements, usePublicPerks } from "@/lib/entitlements";
+import { SUPPORTER_ITEMS, productPrice } from "@/lib/pricing";
 import { SettingsSheet } from "@/components/vyzun/SettingsSheet";
 import { VibeWithButton } from "@/components/vyzun/VibeWithButton";
 import { QRCodeSVG } from "qrcode.react";
@@ -39,6 +39,9 @@ import { BackButton } from "@/components/vyzun/BackButton";
 import { VibeListSheet, type VibeKind } from "@/components/vyzun/VibeListSheet";
 import { useProfilePosts, type ProfilePost } from "@/lib/profile-posts";
 import { PostViewer } from "@/components/vyzun/PostViewer";
+
+const PrimeSheet = lazy(() => import("@/components/vyzun/PrimeSheet"));
+const CreatorDashboardSheet = lazy(() => import("@/components/vyzun/CreatorDashboardSheet").then(m => ({ default: m.CreatorDashboardSheet })));
 
 export const Route = createFileRoute("/profile")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -92,6 +95,10 @@ function ProfilePage() {
   const blocks = useMyBlocks(session?.user.id);
   const isBlocked = !isSelf && !!viewed?.id && !!blocks.data?.has(viewed.id);
   const reels = useCreatorReels(viewed?.id, isSelf && !!session);
+  const plan = useEntitlements();
+  const viewedPerks = usePublicPerks(viewed?.id ? [viewed.id] : []);
+  // The Platinum badge and Creator frame anyone sees on this profile come from the owner's active plan.
+  const shownPerk = viewed?.id ? viewedPerks.data?.[viewed.id] : isSelf && plan.plan ? { plan: plan.plan, frame: plan.frame } : undefined;
   const posts = useProfilePosts(viewed?.id);
   const [openPost, setOpenPost] = useState<ProfilePost | null>(null);
   const [vibeList, setVibeList] = useState<VibeKind | null>(null);
@@ -117,7 +124,7 @@ function ProfilePage() {
         {!isSelf && <BackButton />}
         <div className="mt-2 flex items-center gap-4">
           <div className="relative shrink-0">
-            <Button variant="ghost" disabled={avatarUpload.uploading} onClick={() => { if (isSelf && session) photoInput.current?.click(); }} aria-label={isSelf && session ? "Change profile photo" : `@${viewedHandle}`} className="profile-squircle grid h-20 w-20 place-items-center overflow-hidden rounded-3xl border-2 border-cyan bg-gradient-vyzun p-0 text-2xl font-bold text-primary-foreground">{viewedAvatar ? <img src={viewedAvatar} alt={`@${viewedHandle}`} className="h-full w-full object-cover" /> : viewedHandle[0]?.toUpperCase()}</Button>
+            <Button variant="ghost" disabled={avatarUpload.uploading} onClick={() => { if (isSelf && session) photoInput.current?.click(); }} aria-label={isSelf && session ? "Change profile photo" : `@${viewedHandle}`} className={cn("profile-squircle grid h-20 w-20 place-items-center overflow-hidden rounded-3xl border-2 border-cyan bg-gradient-vyzun p-0 text-2xl font-bold text-primary-foreground", shownPerk?.frame && `vz-frame-${shownPerk.frame}`)}>{viewedAvatar ? <img src={viewedAvatar} alt={`@${viewedHandle}`} className="h-full w-full object-cover" /> : viewedHandle[0]?.toUpperCase()}</Button>
             {isSelf && session && (
               <button
                 type="button"
@@ -134,6 +141,7 @@ function ProfilePage() {
             <h1 className="flex items-center gap-1.5 truncate text-xl font-semibold">
               {viewedName}
               {(viewed ? viewed.is_verified : isSelf && p.verified) && <BadgeCheck className="h-5 w-5 shrink-0 text-cyan" />}
+              {shownPerk && <span title="Platinum member" aria-label="Platinum member" className="flex shrink-0 items-center"><BadgeCheck className="h-5 w-5 text-gold" /></span>}
             </h1>
             <p className="text-sm text-muted-foreground">@{viewedHandle}</p>
             {viewedBio && <p className="mt-1 text-sm">{viewedBio}</p>}
@@ -200,7 +208,7 @@ function ProfilePage() {
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-gold"><Crown className="h-5 w-5 text-background" /></span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold">VYZUN Platinum Pass</span>
-                <span className="block text-[11px] text-muted-foreground">$19.99 – $49.99/mo · VIP Halo, boosts, priority reveals</span>
+                <span className="block text-[11px] text-muted-foreground">{plan.plan ? `${plan.plan === "prime_creator" ? "Platinum Creator" : "Platinum Pass"} is active · view your perks` : "$19.99 or $49.99/mo · VIP Halo, 48h pins, Platinum badge"}</span>
               </span>
               <span aria-hidden className="text-gold">›</span>
             </button>
@@ -223,17 +231,17 @@ function ProfilePage() {
         {isSelf && <section className="mb-5 border-y border-glass-border py-3">
           <h2 className="flex items-center gap-2 font-display text-lg font-semibold"><Crown className="h-5 w-5 text-gold" />{tr("profile.trophies")}</h2>
           <div className="mt-3 grid grid-cols-3 gap-2.5" role="list" aria-label="Trophy badges">
-            {[{ name: "Virtual Crown", price: "$49", icon: Crown }, { name: "Private Jet", price: "$199", icon: Plane }, { name: "Diamond Aura", price: "$499", icon: Gem }].map(({ name, price, icon: Icon }) => (
+            {SUPPORTER_ITEMS.map((item, i) => ({ name: item.name, price: productPrice(item), icon: [Crown, Plane, Gem][i] ?? Crown })).map(({ name, price, icon: Icon }) => (
               <button
                 key={name}
                 type="button"
                 role="listitem"
                 aria-label={`${name} · ${price}`}
-                onClick={() => setPaid({ title: name, price, description: `Send a ${name} digital gift to an eligible creator. No physical item. Gifts appear only after verified payment.` })}
-                className="trophy-tile flex h-20 min-w-0 flex-col items-center justify-center gap-2 rounded-2xl px-1.5 text-center tap active:tap-active"
+                onClick={() => setPaid({ title: name, price, description: `${name} is a non-transferable digital supporter item for your Trophy Cabinet. It supports VYZUN and has no cash value: no payouts or withdrawals. It appears only after verified payment.` })}
+                className="trophy-tile flex h-24 min-w-0 flex-col items-center justify-center gap-2 rounded-2xl px-1.5 text-center tap active:tap-active"
               >
                 <Icon className="h-7 w-7" strokeWidth={2} />
-                <span className="w-full truncate text-xs font-medium">{name}</span>
+                <span className="line-clamp-2 w-full text-[11px] font-medium leading-tight">{name}</span>
               </button>
             ))}
           </div>
@@ -322,11 +330,11 @@ function ProfilePage() {
 
       <ActionDialog title={qrOpen ? "Your VYZUN QR" : null} description="Share your anonymous inbox." onClose={() => setQrOpen(false)}>{qrLink && <><div className="mx-auto rounded-lg bg-primary-foreground p-4"><QRCodeSVG value={qrLink} size={200} /></div><p className="text-gradient-secret truncate text-sm font-bold">vyzun.app/ask/@{u ?? cloud?.username ?? state.profile.username}</p><Button onClick={async () => { try { await navigator.clipboard.writeText(qrLink); setQrNotice("Link copied"); } catch { setQrNotice("Copy is unavailable. You can select the link above."); } }}>{tr("profile.copyLink")}</Button>{qrNotice && <p role="status" className="text-xs text-cyan">{qrNotice}</p>}</>}</ActionDialog>
       <VibeListSheet userId={viewed?.id} username={viewedHandle} kind={vibeList} myId={session?.user.id} onClose={() => setVibeList(null)} onKind={setVibeList} />
-      <PrimeSheet open={sheet === "prime"} onClose={() => setSheet(null)} />
+      {sheet === "prime" && <Suspense fallback={null}><PrimeSheet open onClose={() => setSheet(null)} /></Suspense>}
       <ReelStudio open={studioOpen} onClose={() => setStudioOpen(false)} />
       <PaidActionSheet action={paid} onClose={() => setPaid(null)} />
       <PostViewer post={openPost} author={viewedHandle} onClose={() => setOpenPost(null)} />
-      <CreatorDashboardSheet open={sheet === "creator"} onClose={() => setSheet(null)} />
+      {sheet === "creator" && <Suspense fallback={null}><CreatorDashboardSheet open onClose={() => setSheet(null)} /></Suspense>}
       <SettingsSheet
         open={sheet === "settings"}
         onClose={() => { setSheet(null); if (openSettings) void navigate({ to: "/profile", search: { u } , replace: true }); }}

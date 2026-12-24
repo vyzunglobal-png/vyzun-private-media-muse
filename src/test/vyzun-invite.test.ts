@@ -10,7 +10,8 @@ describe("invite deep links and support contact", () => {
     expect(normalizeInviteCode("a".repeat(31))).toBeNull();
   });
   it("uses the official support email", () => {
-    expect(SUPPORT_EMAIL).toBe("vyzun.global@gmail.com");
-    expect(supportMailto("VYZUN Help")).toBe("mailto:vyzun.global@gmail.com?subject=VYZUN%20Help");
+    expect(SUPPORT_EMAIL).toBe("support@vyzun.app");
+    expect(supportMailto("VYZUN Help")).toBe("mailto:support@vyzun.app?cc=vyzun.global@gmail.com&subject=VYZUN%20Help");
+    expect(supportMailto("Help", { handle: "@mia", route: "/secrets" })).toContain(`&body=${encodeURIComponent("Handle: @mia\nScreen: /secrets")}`);
   });
 });

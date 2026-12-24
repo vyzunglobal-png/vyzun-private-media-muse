@@ -1,5 +1,5 @@
-import { Bell, Crown, Gift, Ghost, LocateFixed, Megaphone, MapPin, Navigation, Radio, Search, Sparkles, Store, Swords, Minus, Plus, RotateCcw, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Bell, Crown, Film, Gift, Ghost, LocateFixed, Megaphone, MapPin, Navigation, Radio, Search, SlidersHorizontal, Sparkles, Store, Swords, Minus, Plus, RotateCcw, Unlock, X, Zap } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,12 @@ import type { PaidAction } from "./PaidActionSheet";
 import { ActionDialog } from "./ActionDialog";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
 import { supabase } from "@/integrations/supabase/client";
-import { directionsUrl, isSpotLive, sponsoredSpotsKey, suggestUsernames, useSponsoredSpots, type SponsoredSpot, campusPinsKey, filterPins, findPinByUsername, formatHintPrice, HINT_TIERS, normalizePinLocation, parseMapSearch, PIN_EMOJIS, SEARCH_DEBOUNCE_MS, searchPlaces, useCampusPins, useFriendIds, type CampusPin, type LatLng, type MapFilter, type MapLayer, type PlaceResult } from "@/lib/campus-pins";
+import { directionsUrl, isSpotLive, sponsoredSpotsKey, suggestUsernames, useSponsoredSpots, type SponsoredSpot, campusPinsKey, filterPins, findPinByUsername, formatHintPrice, hintTierLabel, isTeaserHint, HINT_TIERS, normalizePinLocation, parseMapSearch, PIN_EMOJIS, SEARCH_DEBOUNCE_MS, searchPlaces, useCampusPins, useFriendIds, useMyPinHints, useSpotlights, type CampusPin, type LatLng, type MapFilter, type PlaceResult } from "@/lib/campus-pins";
+import { entitlementsKey, useEntitlements, usePublicPerks } from "@/lib/entitlements";
+import { CAMPUS_TAKEOVER, SPOTLIGHT_TIERS, SURPRISE_PACK, VIBE_BOOST, productPrice } from "@/lib/pricing";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { RewardPlayer } from "./SuspenseReveals";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { VibeMap, type VibeMapHandle } from "./VibeMap";
 import { cn } from "@/lib/utils";
 
@@ -17,13 +22,14 @@ function hoursLeft(expires: string) {
 }
 
 const FILTERS: ReadonlyArray<readonly [MapFilter, string]> = [["all", "All"], ["friends", "Friends"], ["near", "Near Me"]];
-const VIEWS: ReadonlyArray<readonly [MapLayer, string]> = [["street", "Street"], ["satellite", "Satellite"], ["hybrid", "Hybrid"]];
 const SPOT_PIN: PaidAction = { title: "Sponsored Café / Spot Pin", price: "$99/mo", description: "Make your glowing café or spot pin visible to everyone on the Vibe Map, with your offer for students nearby. It goes live only after a verified payment." };
 const field = "w-full rounded-xl border border-glass-border bg-transparent px-3 py-2 text-sm outline-hidden";
 const spotWhere = (label: string, at: LatLng) => label || `${at.lat.toFixed(5)}, ${at.lng.toFixed(5)}`;
 type CafeForm = { name: string; offer: string; label: string; at: LatLng | null };
 const VIP_GLOW: PaidAction = { title: "VIP Halo", price: "$4.99/mo", description: "A glowing VIP highlight around your pin on the Vibe Map. It switches on only after a verified payment." };
-const chip = "absolute z-10 flex items-center gap-1 rounded-xl border bg-background px-2 py-1.5 text-left text-[10px] font-semibold tap active:tap-active";
+const TAKEOVER: PaidAction = { title: CAMPUS_TAKEOVER.name, price: productPrice(CAMPUS_TAKEOVER), description: "Replace the campus banner with your own message for one hour. It runs only after a verified payment." };
+const boostRow = "flex w-full items-center gap-3 rounded-2xl border border-glass-border px-4 py-3 text-left tap active:tap-active";
+const round = "h-9 w-9 rounded-full bg-background";
 
 export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
   const { session, profile } = useVyzunSession();
@@ -39,12 +45,22 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
   const [query, setQuery] = useState("");
   const [places, setPlaces] = useState<PlaceResult[]>([]);
   const [placeNote, setPlaceNote] = useState<string | null>(null);
-  const [layer, setLayer] = useState<MapLayer>("street");
   const search = useRef<{ timer?: ReturnType<typeof setTimeout>; run?: AbortController; done?: string; chosen?: string }>({});
   const [searchState, setSearchState] = useState<"idle" | "loading" | "done" | "error">("idle");
   const [searchNote, setSearchNote] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [placing, setPlacing] = useState<"pin" | "spot" | null>(null);
+  // The pin being moved; null while adding a new one.
+  const [editing, setEditing] = useState<CampusPin | null>(null);
+  const [controls, setControls] = useState(false);
+  const controlBox = useRef<HTMLDivElement>(null);
+  const [boost, setBoost] = useState(false);
+  const [spotlight, setSpotlight] = useState(false);
+  const [spotlightNote, setSpotlightNote] = useState<string | null>(null);
+  const [watching, setWatching] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+  const plan = useEntitlements();
+  const lit = useSpotlights();
   const [spot, setSpot] = useState<LatLng | null>(null);
   const [emoji, setEmoji] = useState<string>(PIN_EMOJIS[0]);
   const [note, setNote] = useState("");
@@ -67,13 +83,46 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
   const [cafeId, setCafeId] = useState<string | null>(null);
   const shownCafe: SponsoredSpot | undefined = cafeId ? spots.data?.find(item => item.id === cafeId) : undefined;
   const all = pins.data;
-  const mine = all?.find(p => p.user_id === myId);
-  const myHint = useQuery({
-    queryKey: ["my-pin-hint", mine?.id],
-    enabled: !!mine && !mine.pending,
-    staleTime: 60_000,
-    queryFn: async () => (await supabase.from("campus_pin_hints").select("hint").eq("pin_id", mine?.id ?? "").maybeSingle()).data?.hint ?? "",
+  const myPins = useMemo(() => (all ?? []).filter(p => p.user_id === myId), [all, myId]);
+  const mine = myPins[0];
+  const canAddPin = myPins.length < plan.perks.pinLimit;
+  const myHints = useMyPinHints(myId);
+  const owners = useMemo(() => [...new Set((all ?? []).map(p => p.user_id))], [all]);
+  const publicPerks = usePublicPerks(owners);
+  const noSpotlights = useMemo(() => new Set<string>(), []);
+  const noPerks = useMemo(() => ({}), []);
+  // A hint someone else left on the selected pin, shown once this viewer has unlocked it.
+  const selectedHint = useQuery({
+    queryKey: ["pin-hint", selected?.id, myId], enabled: !!selected && !!myId && selected.user_id !== myId && !!selected.hint_price_cents, staleTime: 60_000,
+    queryFn: async () => (await supabase.rpc("reveal_pin_hint", { _pin: selected?.id ?? "" })).data ?? null,
   });
+
+  // Pin views are sent in small batches, once per pin per visit, for the owner's Campus Analytics.
+  const seen = useRef({ sent: new Set<string>(), queue: [] as string[], timer: undefined as ReturnType<typeof setTimeout> | undefined });
+  const trackSeen = useCallback((ids: string[]) => {
+    const state = seen.current;
+    for (const id of ids) if (!state.sent.has(id)) { state.sent.add(id); state.queue.push(id); }
+    if (!state.queue.length || state.timer) return;
+    state.timer = setTimeout(() => {
+      state.timer = undefined;
+      const batch = state.queue.splice(0, 50);
+      if (batch.length) void supabase.rpc("track_pin_events", { _views: batch }).then(() => undefined);
+    }, 2000);
+  }, []);
+  useEffect(() => () => clearTimeout(seen.current.timer), []);
+  const selectPin = useCallback((pin: CampusPin) => {
+    setSelected(pin);
+    if (pin.user_id !== myId && !pin.pending) void supabase.rpc("track_pin_events", { _tap: pin.id }).then(() => undefined);
+  }, [myId]);
+
+  // The map tools close again after a tap outside them.
+  useEffect(() => {
+    if (!controls) return;
+    const close = (event: PointerEvent) => { if (!controlBox.current?.contains(event.target as Node)) setControls(false); };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [controls]);
+  const mapTool = (run: () => void) => () => { run(); setControls(false); };
   const visible = useMemo(() => filterPins(all ?? [], filter, { ...(friends.data ? { friendIds: friends.data } : {}), near }), [all, filter, friends.data, near]);
   const parsed = useMemo(() => parseMapSearch(query), [query]);
   const placeQuery = parsed?.kind === "place" ? parsed.query : null;
@@ -131,7 +180,7 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
     if (!pin) { setSearchNote(`@${username} isn't sharing a pin right now.`); return; }
     setFilter("all");
     map.current?.flyTo({ lat: pin.lat, lng: pin.lng, zoom: 17 });
-    setSelected(pin);
+    selectPin(pin);
   }
 
   function submitSearch(e: FormEvent) {
@@ -167,8 +216,10 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
     );
   }
 
-  function startPinning() {
+  /** Starts placing: a new pin when there is room for one, otherwise a move of the given (or latest) pin. */
+  function startPinning(move?: CampusPin) {
     if (!session) { setNotice("Sign in to drop your pin on the Campus Map."); return; }
+    setEditing(move ?? (canAddPin ? null : mine ?? null));
     setPlacing("pin");
     setNotice(null);
   }
@@ -180,10 +231,10 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
       return;
     }
     setSpot(normalizePinLocation(at.lat, at.lng));
-    setEmoji(mine?.emoji ?? PIN_EMOJIS[0]);
-    setNote(mine?.note ?? "");
-    setTier(mine?.hint_price_cents ?? null);
-    setHint(myHint.data ?? "");
+    setEmoji(editing?.emoji ?? PIN_EMOJIS[0]);
+    setNote(editing?.note ?? "");
+    setTier(editing?.hint_price_cents ?? null);
+    setHint(editing ? myHints.data?.[editing.id] ?? "" : "");
     setWantGlow(false);
     setPlacing(null);
   }
@@ -191,18 +242,42 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
   async function savePin() {
     if (!session || !spot) return;
     const price = tier && hint.trim() ? tier : null;
-    const glowAfter = wantGlow && !mine?.glow;
+    const hasHalo = !!editing?.glow || plan.perks.halo;
+    const glowAfter = wantGlow && !hasHalo;
     setSaving(true);
     const previous = cache.getQueryData<CampusPin[]>(campusPinsKey);
-    const optimistic: CampusPin = { id: mine?.id ?? crypto.randomUUID(), user_id: session.user.id, emoji, note: note.trim(), lat: spot.lat, lng: spot.lng, hint_price_cents: price, glow: mine?.glow ?? false, expires_at: new Date(Date.now() + 86_400_000).toISOString(), username: profile?.username, avatar_url: profile?.avatar_url ?? null, pending: true };
-    cache.setQueryData<CampusPin[]>(campusPinsKey, prev => [optimistic, ...(prev ?? []).filter(p => p.user_id !== session.user.id)]);
+    const optimistic: CampusPin = { id: editing?.id ?? crypto.randomUUID(), user_id: session.user.id, emoji, note: note.trim(), lat: spot.lat, lng: spot.lng, hint_price_cents: price, glow: editing?.glow ?? false, expires_at: new Date(Date.now() + plan.perks.pinHours * 3_600_000).toISOString(), username: profile?.username, avatar_url: profile?.avatar_url ?? null, pending: true };
+    cache.setQueryData<CampusPin[]>(campusPinsKey, prev => [optimistic, ...(prev ?? []).filter(p => p.id !== optimistic.id && (plan.perks.pinLimit > 1 || p.user_id !== session.user.id))]);
     setSpot(null);
-    const { error } = await supabase.rpc("save_campus_pin", { _emoji: emoji, _note: note.trim().slice(0, 80), _lat: spot.lat, _lng: spot.lng, ...(price ? { _hint_price_cents: price, _hint: hint.trim().slice(0, 120) } : {}) });
-    setSaving(false);
-    if (error) { cache.setQueryData(campusPinsKey, previous); setNotice("Your pin couldn't be saved. Try again."); return; }
+    const { error } = await supabase.rpc("save_campus_pin", { _emoji: emoji, _note: note.trim().slice(0, 80), _lat: spot.lat, _lng: spot.lng, ...(price ? { _hint_price_cents: price, _hint: hint.trim().slice(0, 120) } : {}), ...(editing ? { _pin_id: editing.id } : {}) });
+    setSaving(false); setEditing(null);
+    if (error) {
+      cache.setQueryData(campusPinsKey, previous);
+      setNotice(error.message.includes("pin_limit") ? `You already have ${plan.perks.pinLimit} active ${plan.perks.pinLimit === 1 ? "pin" : "pins"}. Move or remove one first.` : "Your pin couldn't be saved. Try again.");
+      void cache.invalidateQueries({ queryKey: campusPinsKey });
+      return;
+    }
     void cache.invalidateQueries({ queryKey: campusPinsKey });
     void cache.invalidateQueries({ queryKey: ["my-pin-hint"] });
     if (glowAfter) onPay(VIP_GLOW);
+  }
+
+  /** Platinum Creator perk: spotlight one of my pins for 24 hours, once a month. The server checks the plan and the credit. */
+  async function spendSpotlightCredit(pin: CampusPin) {
+    setSpotlightNote(null);
+    const { error } = await supabase.rpc("use_spotlight_credit", { _pin: pin.id });
+    if (error) { setSpotlightNote(error.message.includes("credit_used") ? "This month's Spotlight credit is already used." : "The Spotlight couldn't start. Try again."); return; }
+    setSpotlightNote("Your pin is in the Campus Spotlight for 24 hours.");
+    void cache.invalidateQueries({ queryKey: ["campus-spotlights"] });
+    void cache.invalidateQueries({ queryKey: entitlementsKey(myId) });
+  }
+
+  /** Platinum perk: open a free teaser hint without the video. */
+  async function skipTeaser(pin: CampusPin) {
+    setUnlocking(true);
+    const { error } = await supabase.rpc("claim_plan_hint", { _kind: "pin", _target: pin.id });
+    setUnlocking(false);
+    if (!error) void selectedHint.refetch();
   }
 
   async function removePin(pin: CampusPin) {
@@ -283,22 +358,13 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
         <span className="rounded-full bg-gradient-vyzun px-2.5 py-1 text-[11px] font-bold text-primary-foreground">JOIN</span>
       </button>
 
-      <button
-        onClick={() =>
-          onPay({
-            title: "Daily Clout Crown Auction",
-            price: "$10 – $500",
-            description: "Bid for today's top spot on your campus map. Highest bid at midnight wins the crown for 24 hours.",
-          })
-        }
-        className="glass-card flex w-full items-center gap-3 px-4 py-3 text-left tap active:tap-active"
-      >
+      <button onClick={() => { setSpotlightNote(null); setSpotlight(true); }} className="glass-card flex w-full items-center gap-3 px-4 py-3 text-left tap active:tap-active">
         <Crown className="h-5 w-5 shrink-0 text-gold" />
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">Daily Clout Crown Auction</span>
-          <span className="text-xs text-muted-foreground">Bid $10 – $500 for campus priority</span>
+          <span className="block text-sm font-semibold">Daily Campus Spotlight</span>
+          <span className="text-xs text-muted-foreground">Fixed prices from $49/day · no bidding</span>
         </span>
-        <span className="rounded-full bg-gradient-gold px-2.5 py-1 text-[11px] font-bold text-background">BID</span>
+        <span className="rounded-full bg-gradient-gold px-2.5 py-1 text-[11px] font-bold text-background">VIEW</span>
       </button>
 
       <div className="relative z-20">
@@ -333,9 +399,9 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
               <div role="status" className="space-y-1.5 px-3 py-2.5 text-sm">
                 <p className="font-semibold">No place found for "{parsed.query}".</p>
                 <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
-                  <li>Try another spelling, such as "Munda" for "Mundha", or the English spelling.</li>
-                  <li>Add the district or state, like "Mundha Pande Moradabad".</li>
-                  <li>For a small school, search its village or town, then zoom in with Satellite on.</li>
+                  <li>Try another spelling, or the English spelling.</li>
+                  <li>Add the city or state, like "Westwood, Los Angeles".</li>
+                  <li>For a small school or shop, search its street, village or town, then zoom in.</li>
                 </ul>
                 <Button type="button" size="sm" variant="outline" onClick={() => lookUp(parsed.query, false)}>Try again</Button>
               </div>
@@ -364,59 +430,41 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
       {filterNote && <p role="status" className="px-1 text-xs text-muted-foreground">{filterNote}</p>}
 
       <div className={cn("relative isolate h-[65dvh] min-h-[460px] overflow-hidden rounded-3xl border border-glass-border bg-background", placing && "ring-2 ring-cyan")}>
-        <VibeMap ref={map} pins={visible} spots={spots.data ?? []} layer={layer} myId={myId} placing={placing !== null} onPick={pickSpot} onSelect={setSelected} onSpot={item => setCafeId(item.id)} />
+        <ErrorBoundary label="The map" className="absolute inset-0 z-[1] grid place-content-center gap-3 bg-background p-6 text-center">
+          <VibeMap ref={map} pins={visible} spots={spots.data ?? []} perks={publicPerks.data ?? noPerks} spotlights={lit.data ?? noSpotlights} myId={myId} placing={placing !== null} onPick={pickSpot} onSelect={selectPin} onSpot={item => setCafeId(item.id)} onSeen={trackSeen} />
+        </ErrorBoundary>
 
-        <div className="absolute right-3 top-14 z-10 flex flex-col items-end gap-1">
-          <Button variant="outline" size="icon" aria-label="Zoom in" onClick={() => map.current?.zoomIn()} className="h-9 w-9 bg-background"><Plus className="h-4 w-4" /></Button>
-          <Button variant="outline" size="icon" aria-label="Zoom out" onClick={() => map.current?.zoomOut()} className="h-9 w-9 bg-background"><Minus className="h-4 w-4" /></Button>
-          <Button variant="outline" size="icon" aria-label="Reset map" onClick={() => map.current?.reset()} className="h-9 w-9 bg-background"><RotateCcw className="h-4 w-4" /></Button>
-          <div role="group" aria-label="Map view" className="mt-1 flex flex-col overflow-hidden rounded-xl border border-glass-border bg-background">
-            {VIEWS.map(([value, label]) => (
-              <button key={value} type="button" aria-pressed={layer === value} onClick={() => setLayer(value)} className={cn("px-2.5 py-1.5 text-[10px] font-bold text-muted-foreground", layer === value && "bg-gradient-vyzun text-primary-foreground")}>{label}</button>
-            ))}
-          </div>
+        <Button onClick={() => setBoost(true)} aria-haspopup="dialog" className="absolute left-3 top-3 z-10 h-9 rounded-full bg-gradient-vyzun px-3.5 text-xs font-bold text-primary-foreground"><Zap className="h-4 w-4" />Boost</Button>
+
+        <div ref={controlBox} className="absolute right-3 top-3 z-10 flex flex-col items-end gap-1">
+          <Button variant="outline" size="icon" aria-label="Map tools" aria-expanded={controls} onClick={() => setControls(open => !open)} className={round}><SlidersHorizontal className="h-4 w-4" /></Button>
+          {controls && <>
+            <Button variant="outline" size="icon" aria-label="Zoom in" onClick={mapTool(() => map.current?.zoomIn())} className={round}><Plus className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" aria-label="Zoom out" onClick={mapTool(() => map.current?.zoomOut())} className={round}><Minus className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" aria-label="Reset map" onClick={mapTool(() => map.current?.reset())} className={round}><RotateCcw className="h-4 w-4" /></Button>
+          </>}
         </div>
 
-        <button
-          onClick={() => onPay({ title: "Campus Takeover", price: "$199/hr", description: "Replace the campus banner and audio for one hour with your own message." })}
-          className={cn(chip, "left-3 top-3 w-[calc(55%-1rem)] border-magenta/50")}
-        >
-          <Radio className="h-3.5 w-3.5 shrink-0 text-magenta" /> Campus Takeover · $199/hr
-        </button>
-
-        <button onClick={() => onPay(VIP_GLOW)} className={cn(chip, "right-3 top-3 w-[calc(45%-1rem)] border-gold/50")}>
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-gold" /> VIP Halo · $4.99/mo
-        </button>
-
-        <button
-          onClick={openCafe}
-          className={cn(chip, "left-3 top-14 max-w-[62%] border-emerald/50")}
-        >
-          <Store className="h-3.5 w-3.5 shrink-0 text-emerald" /> <span>Advertise Your Café / Spot here · $99/mo</span>
-        </button>
-
-        {placing && <p role="status" className="absolute inset-x-6 top-28 z-10 rounded-xl bg-background px-3 py-2 text-center text-xs font-semibold">{placing === "spot" ? "Tap the map where your café or spot is" : "Tap any spot to drop your pin"} · <button className="text-cyan underline" onClick={() => { if (placing === "spot") setCafeOpen(true); setPlacing(null); }}>Cancel</button></p>}
+        {placing && <p role="status" className="absolute inset-x-6 top-16 z-10 rounded-xl bg-background px-3 py-2 text-center text-xs font-semibold">{placing === "spot" ? "Tap the map where your café or spot is" : editing ? "Tap the new spot for your pin" : "Tap any spot to drop your pin"} · <button className="text-cyan underline" onClick={() => { if (placing === "spot") setCafeOpen(true); setPlacing(null); setEditing(null); }}>Cancel</button></p>}
         {pins.isSuccess && <span className="absolute bottom-16 left-3 z-10 rounded-full bg-background px-2.5 py-1 text-[10px] font-semibold">● Live · {visible.length} {visible.length === 1 ? "pin" : "pins"}</span>}
         {pins.isError && <span role="alert" className="absolute bottom-16 left-3 z-10 rounded-full bg-background px-2.5 py-1 text-[10px] font-semibold">Pins couldn't load · <button className="text-cyan underline" onClick={() => void pins.refetch()}>Retry</button></span>}
 
         <div className="absolute inset-x-3 bottom-3 z-10 grid grid-cols-2 gap-2">
           <button
-            onClick={startPinning}
+            onClick={() => startPinning()}
             className="flex items-center justify-center gap-1.5 rounded-xl bg-gradient-vyzun py-2.5 text-sm font-semibold text-primary-foreground tap active:tap-active"
           >
-            <MapPin className="h-4 w-4" /> {mine ? "Move Pin" : "Pin Yours"} · Free
+            <MapPin className="h-4 w-4" /> {!mine ? "Pin Yours" : canAddPin ? `Add Pin ${myPins.length + 1}/${plan.perks.pinLimit}` : "Move Pin"} · Free
           </button>
           <button
-            onClick={() =>
-              onPay({ title: "Mystery Loot Box", price: "$1.99", description: "Spin for a random animated trinket. Exact odds are shown before you pay." })
-            }
-            className="flex items-center justify-center gap-1.5 rounded-xl border border-glass-border bg-background py-2.5 text-sm font-semibold tap active:tap-active"
+            onClick={() => onPay({ title: SURPRISE_PACK.name, price: productPrice(SURPRISE_PACK), description: SURPRISE_PACK.blurb })}
+            className="flex min-w-0 items-center justify-center gap-1.5 rounded-xl border border-glass-border bg-background px-2 py-2.5 text-sm font-semibold tap active:tap-active"
           >
-            <Gift className="h-4 w-4 text-magenta" /> Loot Box · $1.99
+            <Gift className="h-4 w-4 shrink-0 text-magenta" /> <span className="truncate">Surprise Vibe Pack · {productPrice(SURPRISE_PACK)}</span>
           </button>
         </div>
       </div>
-      <ActionDialog title={spot ? (mine ? "Move your pin" : "Drop your pin") : null} description="Visible to everyone on the Campus Map for 24 hours." onClose={() => setSpot(null)}>
+      <ActionDialog title={spot ? (editing ? "Move your pin" : "Drop your pin") : null} description={`Visible to everyone on the Campus Map for ${plan.perks.pinHours} hours.`} onClose={() => { setSpot(null); setEditing(null); }}>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Pin emoji">
           {PIN_EMOJIS.map(e => <Button key={e} type="button" variant={emoji === e ? "default" : "outline"} size="icon" aria-pressed={emoji === e} onClick={() => setEmoji(e)}>{e}</Button>)}
         </div>
@@ -425,28 +473,62 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
           <p className="text-xs font-semibold">Paid hint (optional)</p>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Hint unlock price">
             <Button type="button" size="sm" variant={tier === null ? "default" : "outline"} aria-pressed={tier === null} onClick={() => setTier(null)}>No hint</Button>
-            {HINT_TIERS.map(cents => <Button key={cents} type="button" size="sm" variant={tier === cents ? "default" : "outline"} aria-pressed={tier === cents} onClick={() => setTier(cents)}>{formatHintPrice(cents)}</Button>)}
+            {HINT_TIERS.map(cents => <Button key={cents} type="button" size="sm" variant={tier === cents ? "default" : "outline"} aria-pressed={tier === cents} onClick={() => setTier(cents)}>{hintTierLabel(cents)}</Button>)}
           </div>
-          {tier !== null && <input value={hint} onChange={e => setHint(e.target.value)} maxLength={120} placeholder="Secret hint people pay to unlock" aria-label="Secret hint" className="w-full rounded-xl border border-glass-border bg-transparent px-3 py-2 text-sm outline-hidden" />}
-          {tier !== null && <p className="text-xs text-muted-foreground">Others see only the price. Your hint stays hidden until someone unlocks it for {formatHintPrice(tier)}.</p>}
+          {tier !== null && <input value={hint} onChange={e => setHint(e.target.value)} maxLength={120} placeholder="Secret hint people unlock" aria-label="Secret hint" className="w-full rounded-xl border border-glass-border bg-transparent px-3 py-2 text-sm outline-hidden" />}
+          <p className="text-xs text-muted-foreground">Add a Mystery Hint Boost ($0.99) — app feature only, no user payouts.</p>
+          {tier !== null && <p className="text-xs text-muted-foreground">{isTeaserHint(tier) ? "Free teaser: others unlock your hint by watching a short video. Nobody is charged." : `Your hint stays hidden until someone unlocks it for ${formatHintPrice(tier)}.`}</p>}
         </div>
-        {mine?.glow
-          ? <p className="flex items-center gap-1.5 text-xs font-semibold text-gold"><Sparkles className="h-3.5 w-3.5" />VIP Glow is active on your pin</p>
-          : <label className="flex items-center gap-2 rounded-xl border border-gold/50 px-3 py-2 text-sm font-semibold"><input type="checkbox" checked={wantGlow} onChange={e => setWantGlow(e.target.checked)} className="h-4 w-4 accent-[var(--vz-gold)]" /><Sparkles className="h-4 w-4 text-gold" />Add VIP Glow · $4.99/mo</label>}
+        {editing?.glow || plan.perks.halo
+          ? <p className="flex items-center gap-1.5 text-xs font-semibold text-gold"><Sparkles className="h-3.5 w-3.5" />VIP Halo is active on your pin</p>
+          : <label className="flex items-center gap-2 rounded-xl border border-gold/50 px-3 py-2 text-sm font-semibold"><input type="checkbox" checked={wantGlow} onChange={e => setWantGlow(e.target.checked)} className="h-4 w-4 accent-[var(--vz-gold)]" /><Sparkles className="h-4 w-4 text-gold" />Add VIP Halo · $4.99/mo</label>}
         <Button className="bg-gradient-vyzun" disabled={saving || (tier !== null && !hint.trim())} onClick={() => void savePin()}><MapPin />{saving ? "Pinning…" : "Drop pin"}</Button>
       </ActionDialog>
       <ActionDialog title={selected ? `${selected.emoji} @${selected.username ?? "viber"}` : null} description={selected ? `${selected.note || "Dropped a pin here."} · ${hoursLeft(selected.expires_at)}` : undefined} onClose={() => setSelected(null)}>
         {selected && (selected.user_id === myId
           ? <>
-              {selected.hint_price_cents && <p className="text-sm text-muted-foreground">Your hint ({formatHintPrice(selected.hint_price_cents)} to unlock): <span className="font-semibold text-foreground">{myHint.data || "…"}</span></p>}
-              {selected.glow ? <p className="flex items-center gap-1.5 text-xs font-semibold text-gold"><Sparkles className="h-3.5 w-3.5" />VIP Glow is active</p> : <Button variant="outline" className="border-gold/60" onClick={() => pay(VIP_GLOW)}><Sparkles className="text-gold" />Add VIP Glow · $4.99/mo</Button>}
-              <div className="grid grid-cols-2 gap-2"><Button variant="outline" onClick={() => { setSelected(null); startPinning(); }}>Move pin</Button><Button variant="outline" className="border-destructive/60 text-destructive" onClick={() => void removePin(selected)}>Remove pin</Button></div>
+              {selected.hint_price_cents && <p className="text-sm text-muted-foreground">Your hint ({isTeaserHint(selected.hint_price_cents) ? "free teaser" : `${formatHintPrice(selected.hint_price_cents)} to unlock`}): <span className="font-semibold text-foreground">{myHints.data?.[selected.id] || "…"}</span></p>}
+              {selected.glow || plan.perks.halo ? <p className="flex items-center gap-1.5 text-xs font-semibold text-gold"><Sparkles className="h-3.5 w-3.5" />VIP Halo is active</p> : <Button variant="outline" className="border-gold/60" onClick={() => pay(VIP_GLOW)}><Sparkles className="text-gold" />Add VIP Halo · $4.99/mo</Button>}
+              {plan.perks.spotlightCredit && (lit.data?.has(selected.id)
+                ? <p className="flex items-center gap-1.5 text-xs font-semibold text-gold"><Crown className="h-3.5 w-3.5" />In the Campus Spotlight</p>
+                : <Button variant="outline" className="border-gold/60" disabled={plan.spotlightUsed} onClick={() => void spendSpotlightCredit(selected)}><Crown className="text-gold" />{plan.spotlightUsed ? "Spotlight credit used this month" : "Use my monthly Spotlight credit"}</Button>)}
+              {spotlightNote && <p role="status" className="text-xs text-muted-foreground">{spotlightNote}</p>}
+              <div className="grid grid-cols-2 gap-2"><Button variant="outline" onClick={() => { const pin = selected; setSelected(null); startPinning(pin); }}>Move pin</Button><Button variant="outline" className="border-destructive/60 text-destructive" onClick={() => void removePin(selected)}>Remove pin</Button></div>
             </>
           : <>
-              {selected.hint_price_cents && <Button className="bg-gradient-vyzun" onClick={() => pay({ title: "Unlock pin hint", price: formatHintPrice(selected.hint_price_cents ?? 0), description: `See the secret hint @${selected.username ?? "viber"} left on this pin. It unlocks only after a verified payment.` })}>Unlock hint · {formatHintPrice(selected.hint_price_cents)}</Button>}
+              {selected.hint_price_cents && (selectedHint.data
+                ? <p className="flex items-start gap-2 rounded-xl border border-glass-border px-3 py-2 text-sm"><Unlock className="mt-0.5 h-4 w-4 shrink-0 text-emerald" /><span className="min-w-0 break-words">{selectedHint.data}</span></p>
+                : isTeaserHint(selected.hint_price_cents)
+                  ? <>
+                      {plan.perks.skipTeaser && <Button variant="outline" className="border-gold/60" disabled={unlocking} onClick={() => void skipTeaser(selected)}><Unlock className="text-gold" />{unlocking ? "Unlocking…" : "Skip the video · Platinum"}</Button>}
+                      <Button className="h-auto whitespace-normal bg-gradient-vyzun py-2.5" disabled={!session} onClick={() => setWatching(selected.id)}><Film />Watch short video to unlock (Free teaser)</Button>
+                      {!session && <p className="text-xs text-muted-foreground">Sign in to unlock hints.</p>}
+                    </>
+                  : <Button className="bg-gradient-vyzun" onClick={() => pay({ title: "Mystery Hint Boost", price: formatHintPrice(selected.hint_price_cents ?? 0), description: `See the secret hint @${selected.username ?? "viber"} left on this pin. App feature only, no user payouts. It unlocks only after a verified payment.` })}>Mystery Hint Boost · {formatHintPrice(selected.hint_price_cents)}</Button>)}
               {selected.username && <div className="grid grid-cols-2 gap-2"><Button asChild variant="outline"><Link to="/profile" search={{ u: selected.username }}>View profile</Link></Button><Button asChild className="bg-gradient-secret"><Link to="/messages" search={{ to: selected.username }}>Message</Link></Button></div>}
             </>)}
       </ActionDialog>
+      {watching && <RewardPlayer kind="pin" id={watching} tier={1} onClose={() => setWatching(null)} onDone={() => { setWatching(null); void selectedHint.refetch(); }} />}
+      <ActionDialog title={spotlight ? "Daily Campus Spotlight" : null} description="Your pin is highlighted on the Campus Map for one day. Three fixed prices — nobody bids." onClose={() => setSpotlight(false)}>
+        {SPOTLIGHT_TIERS.map(item => (
+          <button key={item.id} type="button" className={boostRow} onClick={() => { setSpotlight(false); onPay({ title: item.name, price: productPrice(item), description: `${item.blurb} It starts only after a verified payment.` }); }}>
+            <Crown className="h-5 w-5 shrink-0 text-gold" />
+            <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{item.name.replace("Daily Campus Spotlight · ", "")}</span><span className="block text-xs text-muted-foreground">{item.blurb}</span></span>
+            <span className="shrink-0 text-sm font-bold">{productPrice(item)}</span>
+          </button>
+        ))}
+        {plan.perks.spotlightCredit && <p className="text-xs text-muted-foreground">Platinum Creator: {plan.spotlightUsed ? "this month's Spotlight credit is used." : "you have one Spotlight credit this month. Tap one of your pins to use it."}</p>}
+      </ActionDialog>
+      <Sheet open={boost} onOpenChange={setBoost}>
+        <SheetContent side="bottom" className="vz-modal-surface mx-auto max-w-lg rounded-t-3xl pb-[calc(env(safe-area-inset-bottom)+1.5rem)]">
+          <SheetHeader><SheetTitle className="flex items-center gap-2"><Zap className="h-5 w-5 text-cyan" />Boost</SheetTitle><SheetDescription>Stand out on the Campus Map. Each boost starts only after a verified payment.</SheetDescription></SheetHeader>
+          <div className="mt-4 grid gap-2">
+            <button type="button" className={boostRow} onClick={() => { setBoost(false); onPay(TAKEOVER); }}><Radio className="h-5 w-5 shrink-0 text-magenta" /><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">Campus Takeover</span><span className="block text-xs text-muted-foreground">Your message on the campus banner for one hour</span></span><span className="shrink-0 text-sm font-bold">$199/hr</span></button>
+            <button type="button" className={boostRow} onClick={() => { setBoost(false); onPay(VIP_GLOW); }}><Sparkles className="h-5 w-5 shrink-0 text-gold" /><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">VIP Halo</span><span className="block text-xs text-muted-foreground">{plan.perks.halo ? "Included in your Platinum plan" : "A glowing highlight around your pin"}</span></span><span className="shrink-0 text-sm font-bold">$4.99/mo</span></button>
+            <button type="button" className={boostRow} onClick={() => { setBoost(false); openCafe(); }}><Store className="h-5 w-5 shrink-0 text-emerald" /><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">Advertise Your Café / Spot</span><span className="block text-xs text-muted-foreground">A gold pin with your student offer</span></span><span className="shrink-0 text-sm font-bold">$99/mo</span></button>
+          </div>
+        </SheetContent>
+      </Sheet>
       <ActionDialog title={cafeOpen ? "Claim Your Café / Spot Pin ($99/mo)" : null} description="Your pin shows to you as a preview first. It goes live for everyone after the $99/mo payment." onClose={() => setCafeOpen(false)}>
         <input value={cafe.name} onChange={e => setCafe(form => ({ ...form, name: e.target.value }))} maxLength={60} placeholder="Café / Spot name" aria-label="Café or spot name" className={field} />
         <input value={cafe.offer} onChange={e => setCafe(form => ({ ...form, offer: e.target.value }))} maxLength={120} placeholder="Tagline or student offer (optional)" aria-label="Tagline or student offer" className={field} />
@@ -482,7 +564,10 @@ export function CampusRadar({ onPay }: { onPay: (a: PaidAction) => void }) {
         </>}
       </ActionDialog>
       <ActionDialog title={notice ? "Campus Map" : null} description={notice ?? undefined} onClose={() => setNotice(null)} />
-      <Button variant="outline" onClick={() => onPay({ title: "Drop a Ghost Vibe", price: "$0.10 – $0.99", description: "Choose a flower, flame, crown or crystal micro-drop. Placement requires verified payment and approximate-location consent." })} className="h-auto w-full border-magenta/50 py-3"><Ghost className="h-4 w-4 text-magenta" />Drop a Ghost Vibe</Button>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="outline" onClick={() => startPinning()} className="h-auto border-magenta/50 py-3"><Ghost className="h-4 w-4 text-magenta" />Free Vibe Drop</Button>
+        <Button variant="outline" onClick={() => onPay({ title: VIBE_BOOST.name, price: productPrice(VIBE_BOOST), description: `${VIBE_BOOST.blurb} Delivered only after a verified payment.` })} className="h-auto border-magenta/50 py-3"><Sparkles className="h-4 w-4 text-magenta" />Vibe Boost · {productPrice(VIBE_BOOST)}</Button>
+      </div>
 
       <button
         onClick={() =>

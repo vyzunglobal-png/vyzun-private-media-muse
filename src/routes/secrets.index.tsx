@@ -1,11 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, lazy, Suspense } from "react";
 import { SponsoredVibe, SPONSOR_EVERY, useSponsoredVibes } from "@/components/vyzun/SponsoredVibe";
 import { ArrowLeft, ImagePlus, MessageCircle, X } from "lucide-react";
 import { REACTIONS, useVyzun, type ReactionKey } from "@/lib/vyzun-store";
 import { cn } from "@/lib/utils";
 import { SecretCard } from "@/components/vyzun/SecretCard";
-import { CampusRadar } from "@/components/vyzun/CampusRadar";
+import { ErrorBoundary } from "@/components/vyzun/ErrorBoundary";
+import { useEntitlements } from "@/lib/entitlements";
 import { PaidActionSheet, type PaidAction } from "@/components/vyzun/PaidActionSheet";
 import { SendSecretPanel } from "@/components/vyzun/SendSecretPanel";
 import { SuspenseReveals } from "@/components/vyzun/SuspenseReveals";
@@ -26,6 +27,8 @@ import { shouldPrefetchFeed, videoWindow } from "@/lib/feed-pagination";
 import { uploadWithProgress } from "@/lib/upload";
 import { PostVideo } from "@/components/vyzun/PostVideo";
 import { readableVideoDuration } from "@/lib/video-compatibility";
+
+const CampusRadar = lazy(() => import("@/components/vyzun/CampusRadar").then(m => ({ default: m.CampusRadar })));
 
 export const Route = createFileRoute("/secrets/")({
   validateSearch: (search: Record<string, unknown>): { to?: string; tab?: "inbox" | "feed" | "map"; post?: string } => ({
@@ -62,6 +65,8 @@ function SecretsPage() {
   const [creating, setCreating] = useState(false);
   const vibeFeedQuery = useVibeFeed(session?.user.id);
   const sponsors = useSponsoredVibes();
+  // Platinum perk: no sponsored posts between Vibe Feed posts.
+  const plan = useEntitlements();
   const [activePost, setActivePost] = useState(0);
   const feedRoot = useRef<HTMLDivElement>(null);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -277,7 +282,7 @@ function SecretsPage() {
           </section>
         )}
 
-        {tab === "map" && <CampusRadar onPay={setPaid} />}
+        {tab === "map" && <ErrorBoundary label="The Campus Map"><Suspense fallback={<p role="status" className="glass-card p-6 text-center text-sm text-muted-foreground">Loading map…</p>}><CampusRadar onPay={setPaid} /></Suspense></ErrorBoundary>}
 
 
         {tab === "feed" && (
@@ -349,12 +354,12 @@ function SecretsPage() {
             </div>
 
 
-            <div ref={feedRoot} className="mt-4 space-y-3">
+            <ErrorBoundary label="The Vibe Feed"><div ref={feedRoot} className="mt-4 space-y-3">
               {vibeFeedQuery.isLoading && <p role="status">Loading posts…</p>}
               {sharedPostId && sharedPost.isSuccess && !sharedPost.data && <p role="status" className="text-sm text-muted-foreground">The shared post is no longer available.</p>}
               {vibeFeedQuery.isError && <Button onClick={() => void vibeFeedQuery.refetch()}>Retry loading posts</Button>}
               {mergedFeed.map((p, index) => (<Fragment key={p.id}>
-                {index > 0 && index % SPONSOR_EVERY === 0 && sponsors.data?.length ? <SponsoredVibe vibe={sponsors.data[(index / SPONSOR_EVERY - 1) % sponsors.data.length]!} /> : null}
+                {index > 0 && index % SPONSOR_EVERY === 0 && sponsors.data?.length && !plan.perks.adFree ? <SponsoredVibe vibe={sponsors.data[(index / SPONSOR_EVERY - 1) % sponsors.data.length]!} /> : null}
                 <article data-feed-index={index} className="vibe-feed-item glass-card p-4">
                   <div className="flex min-w-0 items-center justify-between gap-2"><p className="min-w-0 truncate text-xs text-muted-foreground">
                     {p.anonymous ? "Anonymous" : `@${p.author}`}{p.id === shared?.id && " · Shared post"}
@@ -390,7 +395,7 @@ function SecretsPage() {
               </Fragment>))}
               {vibeFeedQuery.isFetchingNextPage && <p role="status">Loading more posts…</p>}
               {vibeFeedQuery.isFetchNextPageError && <Button onClick={() => void vibeFeedQuery.fetchNextPage()}>Retry loading more posts</Button>}
-            </div>
+            </div></ErrorBoundary>
           </section>
         )}
       </main>
