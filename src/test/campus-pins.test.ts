@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SEARCH_DEBOUNCE_MS, isSpotLive, WORLD_VIEW, PLACE_FRAMES, framePlace, placeType, boundsAround, HINT_TIERS, romanizeHindi, filterPins, formatHintPrice, liveCampusPins, normalizePinLocation, parseMapSearch, type CampusPin } from "@/lib/campus-pins";
+import { SEARCH_DEBOUNCE_MS, isSpotLive, WORLD_VIEW, HOME_VIEW, PLACE_FRAMES, framePlace, placeType, boundsAround, HINT_TIERS, romanizeHindi, filterPins, formatHintPrice, liveCampusPins, normalizePinLocation, parseMapSearch, type CampusPin } from "@/lib/campus-pins";
 
 const pin = (id: string, user_id: string, lat = 34.0689, lng = -118.4452): CampusPin => ({ id, user_id, emoji: "pin", note: "", lat, lng, expires_at: "2026-12-02T12:00:01Z" });
 
@@ -10,6 +10,8 @@ describe("vibe map pins", () => {
   });
   it("opens on the whole world, with no campus built in", () => {
     expect(WORLD_VIEW).toEqual({ lat: 20, lng: 0, zoom: 2 });
+    // The map opens on the UCLA demo campus.
+    expect(HOME_VIEW).toEqual({ lat: 34.07, lng: -118.4442, zoom: 16 });
   });
   it("offers hint unlock tiers of $0.10, $0.25, $0.50 and $0.99", () => {
     expect(HINT_TIERS.map(formatHintPrice)).toEqual(["$0.10", "$0.25", "$0.50", "$0.99"]);
