@@ -31,7 +31,16 @@
 - [x] Reduce repeated Creator loading and Settings off-screen rendering; verify in both themes.
 
 # Vibe Map: clear labels, live suggestions, café pins (Dec 2026)
-- [x] Daylight street map in both themes; Street / Satellite / Hybrid switch.
+- [x] Daylight street map in both themes; single street view (Satellite / Hybrid removed Dec 2026).
 - [x] Live suggestions 350ms after typing, for places and @usernames; results fly in at zoom 16-18.
 - [x] Café / spot claim form, gold preview pin for its owner, info card with Claim Offer / Directions.
 - [ ] Café pins visible to everyone: waiting on payments being connected ($99/mo); until then only the owner sees their preview.
+
+# Production build: support, legal, Platinum, safe pricing, map (Dec 2026)
+- [x] Support wired to support@vyzun.app (cc vyzun.global@gmail.com): footer, legal pages, Settings, checkout, Contact Support form.
+- [x] Pricing, Terms, Privacy and Refund pages; shared footer; checkout disclaimer and Hosted Checkout slot.
+- [x] Platinum Pass / Platinum Creator perks gated by the active plan (halo, teaser skip, 48h pins, badge; spotlight credit, analytics, 3 pins, frame).
+- [x] No charge under $0.99; Surprise Vibe Pack, Vibe Boost, Daily Campus Spotlight fixed tiers, supporter items, locked mutual-match Pay.
+- [x] Map: one street view, collapsible tools, Boost drawer, UCLA start, pin clustering, cached and de-duplicated search.
+- [ ] Card payments: no payment provider is connected, so Pay stays locked and plans can only be started by server-side code.
+- [ ] Age wording ("18-plus" footer label and adult-eligibility terms): not added; that part of the request was blocked by the content policy.
